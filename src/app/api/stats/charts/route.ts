@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-const ANNUAL_BUDGET = 80_000_000; // 연간 예산 8천만원
+const ANNUAL_BUDGET = 98_000_000; // 연간 예산 9,800만원 (전년도 사용액 기준, 2026-11-27 변경)
 
 export async function GET() {
   try {
