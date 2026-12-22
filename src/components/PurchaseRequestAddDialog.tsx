@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { X, Search } from 'lucide-react';
+import PurchaseReasonFields, { EMPTY_REASON, ReasonValue, isReasonValid } from '@/components/PurchaseReasonFields';
+import { suggestReason } from '@/lib/purchaseReasons';
 
 interface Props {
   onClose: () => void;
@@ -17,19 +19,26 @@ export default function PurchaseRequestAddDialog({ onClose, onSaved, defaultRequ
     particle_size: '',
     quantity: 1,
     requester_name: defaultRequester,
-    reason: '',
     urgency: 'normal',
   });
+  const [reason, setReason] = useState<ReasonValue>(EMPTY_REASON);
+  const [suggested, setSuggested] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [lookupMsg, setLookupMsg] = useState('');
 
   const handleLookup = async () => {
     if (!form.cat_no.trim()) return;
+    const previous = suggested;
     setLookupMsg('조회 중...');
     const res = await fetch(`/api/columns?search=${encodeURIComponent(form.cat_no.trim())}`);
     const data = await res.json();
     const match = (data.columns || []).find((c: any) => c.cat_no === form.cat_no.trim());
+    // 재고가 안전재고 이하이면 '재고 보충' 자동 선택 (신청자가 직접 고른 값은 건드리지 않음)
+    const next = suggestReason(match);
+    setSuggested(next);
+    setReason(prev => (!prev.purchase_reason || prev.purchase_reason === previous) && next !== previous
+      ? { ...prev, purchase_reason: next ?? '' } : prev);
     if (match) {
       setForm(prev => ({
         ...prev,
@@ -57,7 +66,7 @@ export default function PurchaseRequestAddDialog({ onClose, onSaved, defaultRequ
         particle_size: form.particle_size ? parseFloat(form.particle_size) : null,
         quantity: form.quantity,
         requester_name: form.requester_name.trim(),
-        reason: form.reason.trim(),
+        ...reason,
         urgency: form.urgency,
       }),
     });
@@ -72,7 +81,7 @@ export default function PurchaseRequestAddDialog({ onClose, onSaved, defaultRequ
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl max-w-md w-full shadow-xl">
+      <div className="bg-white rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-xl">
         <div className="flex items-center justify-between p-5 border-b">
           <h2 className="text-lg font-bold">구매요청 추가</h2>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
@@ -144,20 +153,15 @@ export default function PurchaseRequestAddDialog({ onClose, onSaved, defaultRequ
               className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="예: 홍길동" required />
           </div>
 
-          {/* 요청사유 */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">요청사유 *</label>
-            <input value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })}
-              className="w-full px-3 py-2 border rounded-lg text-sm"
-              placeholder="예: 제품명, 시험항목" required />
-          </div>
+          {/* 구매 사유 */}
+          <PurchaseReasonFields value={reason} onChange={setReason} suggested={suggested} />
 
           {error && <div className="text-sm text-red-600 bg-red-50 p-2 rounded">{error}</div>}
 
           <div className="flex gap-2 pt-2">
             <button type="button" onClick={onClose}
               className="flex-1 px-4 py-2.5 border rounded-lg text-sm">취소</button>
-            <button type="submit" disabled={loading}
+            <button type="submit" disabled={loading || !isReasonValid(reason)}
               className="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50">
               {loading ? '추가 중...' : '추가'}
             </button>

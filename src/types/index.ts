@@ -73,7 +73,10 @@ export interface PurchaseRequest {
   requested_by: string;
   department: string | null;
   quantity: number;
-  reason: string | null;
+  purchase_reason: string | null;   // 구매 사유 코드 (src/lib/purchaseReasons.ts)
+  reason_source: 'auto' | 'changed' | 'user' | null;
+  linked_item: string | null;       // 연결 품목/시험명
+  reason: string | null;            // 사유 메모
   urgency: UrgencyLevel;
   status: RequestStatus;
   reviewed_by: string | null;

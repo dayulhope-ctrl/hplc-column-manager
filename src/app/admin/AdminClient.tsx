@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import {
   Package, FlaskConical, ShoppingCart, CheckCircle, Activity, Search,
   ClipboardList, Plus, Bell, Calendar, Edit, X,
-  History, BarChart2, FileText, Download, EyeOff,
+  History, BarChart2, PieChart, FileText, Download, EyeOff,
 } from 'lucide-react';
 import Header from '@/components/Header';
 import StatsCard from '@/components/StatsCard';
@@ -17,6 +17,7 @@ import ClosingTab from '@/components/ClosingTab';
 import CartTab from '@/components/CartTab';
 import ClosingDataTab from '@/components/ClosingDataTab';
 import PurchaseHistoryTab from '@/components/PurchaseHistoryTab';
+import ReasonStatsTab from '@/components/ReasonStatsTab';
 import ColumnDetailDialog from '@/components/ColumnDetailDialog';
 import PurchaseRequestAddDialog from '@/components/PurchaseRequestAddDialog';
 import RequestsPanel from '@/components/RequestsPanel';
@@ -28,7 +29,7 @@ interface Props {
   username: string;
 }
 
-type TabType = 'dashboard' | 'cart' | 'requests' | 'receiving' | 'closing_data' | 'purchase_history' | 'columns' | 'test_mapping';
+type TabType = 'dashboard' | 'cart' | 'requests' | 'receiving' | 'closing_data' | 'purchase_history' | 'reason_stats' | 'columns' | 'test_mapping';
 
 export default function AdminClient({ adminName, username }: Props) {
   const [tab, setTab] = useState<TabType>('dashboard');
@@ -194,6 +195,7 @@ export default function AdminClient({ adminName, username }: Props) {
             { key: 'receiving', label: '입고 확인', icon: CheckCircle, badge: orderedRequests.length },
             { key: 'closing_data', label: '마감자료', icon: FileText },
             { key: 'purchase_history', label: '총 구매내역', icon: BarChart2 },
+            { key: 'reason_stats', label: '사유별 집계', icon: PieChart },
             { key: 'columns', label: '칼럼 이력', icon: History },
             { key: 'test_mapping', label: '시험품목/항목', icon: FlaskConical },
           ].map(({ key, label, icon: Icon, badge }) => (
@@ -321,6 +323,7 @@ export default function AdminClient({ adminName, username }: Props) {
             orderedRequests={requests.filter(r => r.status === 'ordered')}
             receivings={receivings}
             closings={closings}
+            requests={requests}
             onRefresh={fetchData}
             adminName={adminName || username}
             isAdmin
@@ -336,6 +339,9 @@ export default function AdminClient({ adminName, username }: Props) {
         {tab === 'purchase_history' && (
           <PurchaseHistoryTab />
         )}
+
+        {/* 구매 사유별 집계 */}
+        {tab === 'reason_stats' && <ReasonStatsTab />}
 
         {/* 칼럼 이력 */}
         {tab === 'columns' && (

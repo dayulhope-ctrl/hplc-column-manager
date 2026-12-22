@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, ShoppingCart, Search, Plus, CheckCircle, ClipboardList } from 'lucide-react';
 import { PurchaseRequest } from '@/types';
 import RequestsPanel from '@/components/RequestsPanel';
+import PurchaseReasonFields, { EMPTY_REASON, ReasonValue, isReasonValid } from '@/components/PurchaseReasonFields';
+import { suggestReason } from '@/lib/purchaseReasons';
 
 // ── 인라인 구매요청 폼 ──
 function InlineRequestForm({
@@ -21,19 +23,26 @@ function InlineRequestForm({
     particle_size: '',
     quantity: 1,
     requester_name: '',
-    reason: '',
     urgency: 'normal',
   });
+  const [reason, setReason] = useState<ReasonValue>(EMPTY_REASON);
+  const [suggested, setSuggested] = useState<string | null>(null);
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState('');
   const [lookupMsg, setLookupMsg] = useState('');
 
   const handleLookup = async () => {
     if (!form.cat_no.trim()) return;
+    const previous = suggested;
     setLookupMsg('조회 중...');
     const res  = await fetch(`/api/columns?search=${encodeURIComponent(form.cat_no.trim())}`);
     const data = await res.json();
     const match = (data.columns || []).find((c: any) => c.cat_no === form.cat_no.trim());
+    // 재고가 안전재고 이하이면 '재고 보충' 자동 선택 (신청자가 직접 고른 값은 건드리지 않음)
+    const next = suggestReason(match);
+    setSuggested(next);
+    setReason(prev => (!prev.purchase_reason || prev.purchase_reason === previous) && next !== previous
+      ? { ...prev, purchase_reason: next ?? '' } : prev);
     if (match) {
       setForm(prev => ({
         ...prev,
@@ -61,7 +70,7 @@ function InlineRequestForm({
         particle_size: form.particle_size ? parseFloat(form.particle_size) : null,
         quantity:      form.quantity,
         requester_name: form.requester_name.trim(),
-        reason:        form.reason.trim(),
+        ...reason,
         urgency:       form.urgency,
       }),
     });
@@ -171,17 +180,8 @@ function InlineRequestForm({
           />
         </div>
 
-        {/* 요청사유 */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">요청사유 *</label>
-          <input
-            value={form.reason}
-            onChange={e => setForm({ ...form, reason: e.target.value })}
-            className="w-full px-3 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
-            placeholder="예: 제품명, 시험항목"
-            required
-          />
-        </div>
+        {/* 구매 사유 */}
+        <PurchaseReasonFields value={reason} onChange={setReason} suggested={suggested} />
 
         {error && (
           <div className="text-sm text-red-600 bg-red-50 p-3 rounded-xl">{error}</div>
@@ -197,7 +197,7 @@ function InlineRequestForm({
           </button>
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || !isReasonValid(reason)}
             className="flex-1 px-4 py-2.5 bg-green-600 text-white rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
           >
             {loading ? '처리 중...' : '추가'}

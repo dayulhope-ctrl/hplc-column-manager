@@ -6,6 +6,7 @@ import Header from '@/components/Header';
 import StatsCard from '@/components/StatsCard';
 import ColumnTable from '@/components/ColumnTable';
 import PurchaseRequestDialog from '@/components/PurchaseRequestDialog';
+import type { ReasonValue } from '@/components/PurchaseReasonFields';
 import PurchaseRequestAddDialog from '@/components/PurchaseRequestAddDialog';
 import MonthlyPurchaseChart from '@/components/charts/MonthlyPurchaseChart';
 import BudgetChart from '@/components/charts/BudgetChart';
@@ -143,7 +144,7 @@ export default function DashboardClient({ userName: initialUserName, isAdmin }: 
     return result;
   }, [columns, search, filter]);
 
-  const handlePurchaseRequest = async (data: { quantity: number; reason: string; urgency: string }) => {
+  const handlePurchaseRequest = async (data: ReasonValue & { quantity: number; urgency: string }) => {
     if (!selectedColumn) return;
     const res = await fetch('/api/requests', {
       method: 'POST',
@@ -339,6 +340,7 @@ export default function DashboardClient({ userName: initialUserName, isAdmin }: 
             orderedRequests={requests.filter(r => r.status === 'ordered')}
             receivings={receivings}
             closings={closings}
+            requests={requests}
             onRefresh={fetchData}
             isAdmin={false}
           />

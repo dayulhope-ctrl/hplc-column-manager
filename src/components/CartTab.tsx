@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { ShoppingCart, Plus, Search, Send, Trash2, Pencil, X } from 'lucide-react';
+import PurchaseReasonFields, { ReasonValue, isReasonValid } from '@/components/PurchaseReasonFields';
+import ReasonEditDialog, { ReasonCell } from '@/components/ReasonEditDialog';
+import { describeReason, reasonLabel, suggestReason } from '@/lib/purchaseReasons';
 import { ColumnModel, PurchaseRequest, UrgencyLevel } from '@/types';
 
 // ── 통합 장바구니 아이템 ──
@@ -20,8 +23,10 @@ interface UnifiedCartItem {
   // approved 전용
   purchaseRequestId?: string;
   requestedBy?: string;
-  reason?: string;
-  // direct 전용
+  // direct 전용 (approved 항목의 사유는 서버 값(approvedRequests)을 그대로 쓴다)
+  purchaseReason?: string;
+  linkedItem?: string;
+  reason?: string;             // 사유 메모
   columnModelId?: string;
   urgency: UrgencyLevel;
   checked: boolean;
@@ -50,10 +55,10 @@ const APPROVED_EDITS_KEY  = 'hplc_cart_approved_edits';
 
 function OriginBadge({ origin }: { origin: 'approved' | 'low_stock' | 'manual' }) {
   if (origin === 'approved')
-    return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">승인됨</span>;
+    return <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">승인됨</span>;
   if (origin === 'low_stock')
-    return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">재고부족</span>;
-  return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">수동추가</span>;
+    return <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">재고부족</span>;
+  return <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">수동추가</span>;
 }
 
 function makeDirectItem(col: ColumnModel, origin: 'low_stock' | 'manual' = 'low_stock'): UnifiedCartItem {
@@ -70,7 +75,9 @@ function makeDirectItem(col: ColumnModel, origin: 'low_stock' | 'manual' = 'low_
     unitPrice: col.unit_price,
     totalStock: col.total_stock,
     columnModelId: col.id,
-    reason: origin === 'low_stock' ? '재고 소진' : '',
+    purchaseReason: suggestReason(col) ?? '',
+    linkedItem: '',
+    reason: '',
     urgency: 'normal',
     checked: false,
   };
@@ -98,6 +105,10 @@ function makeApprovedItem(r: PurchaseRequest): UnifiedCartItem {
   };
 }
 
+const reasonValue = (i: UnifiedCartItem): ReasonValue => ({
+  purchase_reason: i.purchaseReason || '', linked_item: i.linkedItem || '', reason: i.reason || '',
+});
+
 export default function CartTab({
   columns, approvedRequests, allRequests, adminName, onOrderCompleted, onCartCountChange, isAdmin = true,
 }: Props) {
@@ -106,6 +117,7 @@ export default function CartTab({
   const [manuallyRemovedIds, setManuallyRemovedIds] = useState<Set<string>>(new Set());
   const [showAddModal, setShowAddModal] = useState(false);
   const [searchQuery, setSearchQuery]   = useState('');
+  const [editingReason, setEditingReason] = useState<PurchaseRequest | null>(null);
   const [submitting, setSubmitting]     = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -117,7 +129,6 @@ export default function CartTab({
     quantity:     1,
     unitPrice:    0,
     urgency:      'normal' as UrgencyLevel,
-    reason:       '',
     kepCode:      '',
     size:         '',
     particleSize: '',
@@ -130,7 +141,6 @@ export default function CartTab({
       quantity:     item.quantity,
       unitPrice:    item.unitPrice,
       urgency:      item.urgency,
-      reason:       item.reason || '',
       kepCode:      item.kepCode || '',
       size:         item.size || '',
       particleSize: item.particleSize?.toString() || '',
@@ -146,7 +156,6 @@ export default function CartTab({
       quantity:     Math.max(1, editForm.quantity),
       unitPrice:    Math.max(0, editForm.unitPrice),
       urgency:      editForm.urgency,
-      reason:       editForm.reason,
       kepCode:      editForm.kepCode || null,
       size:         editForm.size || null,
       particleSize: editForm.particleSize ? parseFloat(editForm.particleSize) : null,
@@ -197,6 +206,8 @@ export default function CartTab({
         id:          i.columnModelId,
         qty:         i.quantity,
         reason:      i.reason || '',
+        purchaseReason: i.purchaseReason || '',
+        linkedItem:  i.linkedItem || '',
         urgency:     i.urgency,
         origin:      i.origin,
         unitPrice:   i.unitPrice,
@@ -245,7 +256,7 @@ export default function CartTab({
       try {
         const raw = localStorage.getItem(CART_KEY);
         if (raw) {
-          const saved: { id: string; qty: number; reason: string; urgency: any; origin?: string; unitPrice?: number; kepCode?: string | null; size?: string | null; particleSize?: number | null }[] = JSON.parse(raw);
+          const saved: { id: string; qty: number; reason: string; urgency: any; origin?: string; unitPrice?: number; kepCode?: string | null; size?: string | null; particleSize?: number | null; purchaseReason?: string; linkedItem?: string }[] = JSON.parse(raw);
           for (const s of saved) {
             const col = columns.find(c => c.id === s.id);
             if (col) {
@@ -262,6 +273,9 @@ export default function CartTab({
                 unitPrice: s.unitPrice !== undefined ? s.unitPrice : col.unit_price,
                 totalStock: col.total_stock,
                 columnModelId: col.id,
+                // 기능 추가 전에 저장된 항목은 재고 기준으로 사유를 채운다
+                purchaseReason: s.purchaseReason ?? suggestReason(col) ?? '',
+                linkedItem: s.linkedItem || '',
                 reason: s.reason,
                 urgency: s.urgency,
                 checked: false,
@@ -430,12 +444,22 @@ export default function CartTab({
     });
   }, [columns, initialized, manuallyRemovedIds, approvedRequests, allRequests]);
 
+  // ── 구매 사유 ──
+  const requestOf = (item: UnifiedCartItem) => approvedRequests.find(r => r.id === item.purchaseRequestId);
+  const hasReason = (item: UnifiedCartItem) =>
+    item.type === 'approved' ? !!requestOf(item)?.purchase_reason : isReasonValid(reasonValue(item));
+  const updateReason = (key: string, v: ReasonValue) =>
+    setUnifiedCart(prev => prev.map(i => i.key === key
+      ? { ...i, purchaseReason: v.purchase_reason, linkedItem: v.linked_item, reason: v.reason } : i));
+
   // ── 통합 발주 핸들러 ──
+  const targets = unifiedCart.some(i => i.checked)
+    ? unifiedCart.filter(i => i.checked)
+    : unifiedCart;
+  const missingReasonCount = targets.filter(i => !hasReason(i)).length;
+
   const handleOrder = async () => {
-    const targets = unifiedCart.some(i => i.checked)
-      ? unifiedCart.filter(i => i.checked)
-      : unifiedCart;
-    if (targets.length === 0) return;
+    if (targets.length === 0 || missingReasonCount > 0) return;
     if (!confirm(`선택된 ${targets.length}건을 발주 완료 처리하시겠습니까?`)) return;
 
     setSubmitting(true);
@@ -458,7 +482,7 @@ export default function CartTab({
           body: JSON.stringify({
             column_model_id: item.columnModelId,
             quantity: item.quantity,
-            reason: item.reason || '재고 소진 직접 발주',
+            ...reasonValue(item),
             urgency: item.urgency,
             initial_status: 'ordered',
             requester_name: adminName,
@@ -615,6 +639,7 @@ export default function CartTab({
                     <th className="px-3 py-2.5 text-right">단가</th>
                     <th className="px-3 py-2.5 text-right">합계</th>
                     <th className="px-3 py-2.5 text-center">재고</th>
+                    <th className="px-3 py-2.5 text-left">구매 사유</th>
                     <th className="px-3 py-2.5 text-left">긴급도</th>
                     {isAdmin && <th className="px-3 py-2.5 text-center">수정</th>}
                     {isAdmin && <th className="px-3 py-2.5 text-center">삭제</th>}
@@ -622,7 +647,7 @@ export default function CartTab({
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {unifiedCart.map(item => (
-                    <tr key={item.key} className={`hover:bg-gray-50 transition-colors ${item.checked ? 'bg-blue-50/40' : ''}`}>
+                    <tr key={item.key} className={`transition-colors ${!hasReason(item) ? 'bg-red-50/60' : item.checked ? 'bg-blue-50/40' : 'hover:bg-gray-50'}`}>
                       {isAdmin && (
                         <td className="px-3 py-2.5 text-center">
                           <input type="checkbox" checked={item.checked} onChange={() => toggleItem(item.key)} className="rounded" />
@@ -653,9 +678,18 @@ export default function CartTab({
                         ₩{(item.quantity * item.unitPrice).toLocaleString()}
                       </td>
                       <td className="px-3 py-2.5 text-center">
-                        <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${item.totalStock === 0 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'}`}>
+                        <span className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${item.totalStock === 0 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'}`}>
                           재고 {item.totalStock}
                         </span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {item.type === 'approved' ? (
+                          requestOf(item) && <ReasonCell request={requestOf(item)!} onEdit={isAdmin ? setEditingReason : undefined} />
+                        ) : isAdmin ? (
+                          <PurchaseReasonFields compact value={reasonValue(item)} onChange={v => updateReason(item.key, v)} />
+                        ) : (
+                          <span className="text-xs text-gray-600">{reasonLabel(item.purchaseReason)}</span>
+                        )}
                       </td>
                       <td className="px-3 py-2.5">
                         {isAdmin && item.type === 'direct' ? (
@@ -705,12 +739,15 @@ export default function CartTab({
                   {checkedCount > 0 ? `${checkedCount}개 선택됨` : `전체 ${unifiedCart.length}개`}
                 </span>
                 <div className="flex items-center gap-3">
+                  {missingReasonCount > 0 && (
+                    <span className="text-sm font-medium text-red-600">구매 사유 입력 필요 {missingReasonCount}건</span>
+                  )}
                   <span className="text-sm font-medium text-gray-600">
                     예상 합계: <span className="text-blue-700 font-bold">₩{totalEstimate.toLocaleString()}</span>
                   </span>
                   <button
                     onClick={handleOrder}
-                    disabled={submitting}
+                    disabled={submitting || missingReasonCount > 0}
                     className="px-4 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1.5 text-sm font-semibold"
                   >
                     <Send className="w-4 h-4" />
@@ -750,7 +787,7 @@ export default function CartTab({
                       <span className="font-medium">요청자</span><span>{item.requestedBy || '-'}</span>
                       <span className="font-medium">Cat. No</span><span className="font-mono">{item.catNo}</span>
                       <span className="font-medium">요청 수량</span><span>{item.quantity}개</span>
-                      <span className="font-medium">요청 사유</span><span>{item.reason || '-'}</span>
+                      <span className="font-medium">구매 사유</span><span>{describeReason(requestOf(item) ?? {}) || '미분류'}</span>
                     </div>
                   </div>
                 )}
@@ -850,17 +887,10 @@ export default function CartTab({
                   </div>
                 </div>
 
-                {/* 구매사유 */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">구매사유</label>
-                  <input
-                    type="text"
-                    value={editForm.reason}
-                    onChange={e => setEditForm(f => ({ ...f, reason: e.target.value }))}
-                    className="w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
-                    placeholder="예: 제품명, 시험항목"
-                  />
-                </div>
+                {/* 구매 사유 (승인된 요청은 목록의 '구매 사유' 칸에서 수정) */}
+                {item.type === 'direct' && (
+                  <PurchaseReasonFields value={reasonValue(item)} onChange={v => updateReason(item.key, v)} />
+                )}
 
                 {/* 예상 합계 */}
                 <div className="bg-blue-50 rounded-xl px-4 py-2.5 flex items-center justify-between text-sm">
@@ -885,6 +915,14 @@ export default function CartTab({
           </div>
         );
       })()}
+
+      {editingReason && (
+        <ReasonEditDialog
+          request={editingReason}
+          onClose={() => setEditingReason(null)}
+          onSaved={() => { setEditingReason(null); onOrderCompleted?.(); }}
+        />
+      )}
 
       {/* 칼럼 수동 추가 모달 */}
       {isAdmin && showAddModal && (

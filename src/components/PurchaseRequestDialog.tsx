@@ -3,16 +3,19 @@
 import { useState } from 'react';
 import { ColumnModel } from '@/types';
 import { X } from 'lucide-react';
+import PurchaseReasonFields, { EMPTY_REASON, ReasonValue, isReasonValid } from '@/components/PurchaseReasonFields';
+import { suggestReason } from '@/lib/purchaseReasons';
 
 interface PurchaseRequestDialogProps {
   column: ColumnModel;
   onClose: () => void;
-  onSubmit: (data: { quantity: number; reason: string; urgency: string }) => Promise<void>;
+  onSubmit: (data: ReasonValue & { quantity: number; urgency: string }) => Promise<void>;
 }
 
 export default function PurchaseRequestDialog({ column, onClose, onSubmit }: PurchaseRequestDialogProps) {
   const [quantity, setQuantity] = useState(1);
-  const [reason, setReason] = useState('');
+  const suggested = suggestReason(column);
+  const [reason, setReason] = useState<ReasonValue>({ ...EMPTY_REASON, purchase_reason: suggested ?? '' });
   const [urgency, setUrgency] = useState('normal');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +29,7 @@ export default function PurchaseRequestDialog({ column, onClose, onSubmit }: Pur
     }
     setLoading(true);
     try {
-      await onSubmit({ quantity, reason, urgency });
+      await onSubmit({ quantity, urgency, ...reason });
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -88,19 +91,8 @@ export default function PurchaseRequestDialog({ column, onClose, onSubmit }: Pur
             </select>
           </div>
 
-          {/* 요청 사유 */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              요청 사유
-            </label>
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="예: 신제품 분석에 필요"
-              rows={3}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
-            />
-          </div>
+          {/* 구매 사유 */}
+          <PurchaseReasonFields value={reason} onChange={setReason} suggested={suggested} />
 
           {error && (
             <div className="text-sm text-red-600 bg-red-50 p-2 rounded-lg">{error}</div>
@@ -116,7 +108,7 @@ export default function PurchaseRequestDialog({ column, onClose, onSubmit }: Pur
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !isReasonValid(reason)}
               className="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
             >
               {loading ? '제출 중...' : '요청 제출'}

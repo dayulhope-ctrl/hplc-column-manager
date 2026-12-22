@@ -3,6 +3,8 @@
 import { useState, useMemo } from 'react';
 import { Download, Plus, ShoppingCart, Trash2, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import PurchaseRequestAddDialog from '@/components/PurchaseRequestAddDialog';
+import ReasonEditDialog, { ReasonCell } from '@/components/ReasonEditDialog';
+import { describeReason } from '@/lib/purchaseReasons';
 import { PurchaseRequest } from '@/types';
 
 interface Props {
@@ -39,6 +41,7 @@ export default function RequestsPanel({
   const [showCompleted, setShowCompleted] = useState(false);
   const [showRejected, setShowRejected] = useState(false);
   const [query, setQuery] = useState('');
+  const [editingReason, setEditingReason] = useState<PurchaseRequest | null>(null);
 
   // 관리자 직접 발주(is_admin_direct=true)는 구매요청 탭에서 완전히 제외
   // → 해당 항목은 입고확인 탭에서만 관리
@@ -50,7 +53,7 @@ export default function RequestsPanel({
       (r.requested_by || '').toLowerCase().includes(q) ||
       (r.column_models?.model_name || '').toLowerCase().includes(q) ||
       (r.column_models?.cat_no || '').toLowerCase().includes(q) ||
-      (r.reason || '').toLowerCase().includes(q)
+      describeReason(r).toLowerCase().includes(q)
     );
   }, [requests, query]);
 
@@ -92,7 +95,7 @@ export default function RequestsPanel({
               <th className="px-4 py-3 text-left">모델명</th>
               <th className="px-4 py-3 text-left">Cat. NO</th>
               <th className="px-4 py-3 text-center">수량</th>
-              <th className="px-4 py-3 text-left">요청사유</th>
+              <th className="px-4 py-3 text-left">구매 사유</th>
               <th className="px-4 py-3 text-center">상태</th>
               {isAdmin && <th className="px-4 py-3 text-center">처리</th>}
             </tr>
@@ -116,7 +119,7 @@ export default function RequestsPanel({
                 <td className="px-4 py-3 font-medium text-gray-900 text-sm">{req.column_models?.model_name}</td>
                 <td className="px-4 py-3 font-mono text-xs text-gray-500">{req.column_models?.cat_no}</td>
                 <td className="px-4 py-3 text-center font-semibold">{req.quantity}</td>
-                <td className="px-4 py-3 text-xs text-gray-600">{req.reason || '-'}</td>
+                <td className="px-4 py-3"><ReasonCell request={req} onEdit={isAdmin ? setEditingReason : undefined} /></td>
                 <td className="px-4 py-3 text-center">
                   <StatusBadge status={req.status} />
                 </td>
@@ -258,6 +261,13 @@ export default function RequestsPanel({
         </div>
       )}
 
+      {editingReason && (
+        <ReasonEditDialog
+          request={editingReason}
+          onClose={() => setEditingReason(null)}
+          onSaved={() => { setEditingReason(null); onRefresh(); }}
+        />
+      )}
       {showAdd && (
         <PurchaseRequestAddDialog
           defaultRequester={adminName}

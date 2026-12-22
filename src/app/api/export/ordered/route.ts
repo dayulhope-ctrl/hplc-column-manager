@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
 import { createServerClient } from '@/lib/supabase';
 import { buildXlsxResponse } from '@/lib/excel';
+import { describeReason } from '@/lib/purchaseReasons';
 
 export async function GET(req: NextRequest) {
   try {
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
       const unitPrice = col?.unit_price ?? 0;
       const total = unitPrice * r.quantity;
       const products = usageMap[r.column_model_id];
-      const usage = products?.length ? products.join(', ') : (r.reason ?? '');
+      const usage = products?.length ? products.join(', ') : describeReason(r);
       return [
         col?.model_name ?? '',
         col?.cat_no ?? '',

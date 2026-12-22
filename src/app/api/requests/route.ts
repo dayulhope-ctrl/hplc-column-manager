@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { createServerClient } from '@/lib/supabase';
 import { sendTelegramMessage } from '@/lib/telegram';
+import { validateReason, suggestReason, reasonSource, describeReason } from '@/lib/purchaseReasons';
 
 // 구매 요청 목록 (게스트/팀원/관리자 모두 조회 가능)
 export async function GET(req: NextRequest) {
@@ -37,6 +38,18 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(); // null이면 게스트
     const body = await req.json();
+
+    // 구매 사유 확인 — 신규 칼럼을 만들기 전에 먼저 거절한다
+    const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '') || null;
+    const reasonInput = {
+      purchase_reason: text(body.purchase_reason),
+      linked_item: text(body.linked_item),
+      reason: text(body.reason),
+    };
+    const reasonError = validateReason(reasonInput);
+    if (reasonError) {
+      return NextResponse.json({ error: reasonError }, { status: 400 });
+    }
 
     const sb = createServerClient();
 
@@ -75,6 +88,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '필수 항목이 누락되었습니다 (칼럼 또는 수량)' }, { status: 400 });
     }
 
+    // 자동 선택 여부는 화면 값을 믿지 않고 지금 재고로 서버가 판단한다
+    const { data: stock } = await sb
+      .from('column_models')
+      .select('total_stock, min_safety_stock, is_draft')
+      .eq('id', columnModelId)
+      .maybeSingle();
+
     // 요청자: 폼에서 지정한 값 우선, 없으면 세션 기반, 그것도 없으면 '익명'
     const sessionName = session
       ? (session.type === 'admin' ? (session as any).username : (session as any).user_name)
@@ -96,7 +116,8 @@ export async function POST(req: NextRequest) {
         requested_by: requestedBy,
         department: department,
         quantity: body.quantity,
-        reason: body.reason || null,
+        ...reasonInput,
+        reason_source: reasonSource(reasonInput.purchase_reason!, suggestReason(stock)),
         urgency: body.urgency || 'normal',
         status: initialStatus,
         is_admin_direct: initialStatus === 'ordered',
@@ -141,7 +162,7 @@ export async function POST(req: NextRequest) {
         `🗒️ Cat. No: ${data.column_models?.cat_no || '-'}\n` +
         `👤 요청자: ${requestedBy}\n` +
         `📊 수량: ${body.quantity}개\n` +
-        `📝 사유: ${body.reason || '-'}\n` +
+        `📝 사유: ${describeReason(reasonInput)}\n` +
         `⏰ 시간: ${now}`
       );
     }

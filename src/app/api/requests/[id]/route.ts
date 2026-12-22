@@ -1,6 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
 import { createServerClient } from '@/lib/supabase';
+import { validateReason } from '@/lib/purchaseReasons';
+
+// 구매 사유 변경 이력 - 관리자만
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    await requireAdmin();
+    const { data, error } = await createServerClient()
+      .from('activity_logs')
+      .select('actor, created_at, details')
+      .eq('target_id', params.id)
+      .eq('action', 'change_purchase_reason')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return NextResponse.json({
+      history: (data || []).map(l => ({ at: l.created_at, actor: l.actor, before: l.details.before, after: l.details.after })),
+    });
+  } catch (e: any) {
+    if (e.message?.includes('관리자')) {
+      return NextResponse.json({ error: e.message }, { status: 403 });
+    }
+    return NextResponse.json({ error: '조회 실패' }, { status: 500 });
+  }
+}
 
 // 구매 요청 처리 (승인/거부/발주/입고) - 관리자만
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -9,7 +32,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const body = await req.json();
     const { action, notes, unit_price, receiving_date, quantity } = body;
 
-    if (!['approve', 'reject', 'order', 'receive', 'cancel_order'].includes(action)) {
+    if (!['approve', 'reject', 'order', 'receive', 'cancel_order', 'update_reason'].includes(action)) {
       return NextResponse.json({ error: '잘못된 액션' }, { status: 400 });
     }
 
@@ -24,6 +47,32 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     if (reqError || !request) {
       return NextResponse.json({ error: '요청을 찾을 수 없습니다' }, { status: 404 });
+    }
+
+    // 구매 사유 수정 (상태와 상관없이 관리자만, 변경 이력은 DB 함수가 함께 남긴다)
+    if (action === 'update_reason') {
+      const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '') || null;
+      const next = {
+        purchase_reason: text(body.purchase_reason),
+        linked_item: text(body.linked_item),
+        reason: text(body.reason),
+      };
+      const reasonError = validateReason(next);
+      if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
+      const { error: changeError } = await sb.rpc('change_purchase_reason', {
+        req_id: params.id,
+        new_code: next.purchase_reason,
+        new_item: next.linked_item,
+        new_memo: next.reason,
+        changed_by: admin.username,
+      });
+      if (changeError) throw changeError;
+      return NextResponse.json({ ok: true });
+    }
+
+    // 사유 없이는 발주할 수 없다 (기능 추가 전에 들어온 요청 포함)
+    if (action === 'order' && !request.purchase_reason) {
+      return NextResponse.json({ error: '구매 사유를 먼저 선택해주세요' }, { status: 400 });
     }
 
     const updateData: any = {

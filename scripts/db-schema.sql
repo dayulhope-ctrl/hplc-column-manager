@@ -295,3 +295,37 @@ BEGIN
   RAISE NOTICE '사이즈 표기 통일: %개 수정', n;
 END
 $$;
+
+-- 구매 사유 — 2026-12-22 추가
+--   코드 목록과 이름·대분류는 src/lib/purchaseReasons.ts 한 곳에서 관리하고 DB 에는 코드만 저장한다.
+--   사유 메모는 기존 reason 칸을 그대로 쓴다. 과거 건은 purchase_reason 이 비어 있고 집계에서 '미분류'로 나온다.
+ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS purchase_reason text;
+ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS reason_source text
+  CHECK (reason_source IN ('auto', 'changed', 'user'));
+ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS linked_item text;
+
+-- 관리자의 사유 수정: 수정과 이력 기록(누가·언제·이전→새 값)을 한 번에 처리한다.
+-- reason_source 는 신청 당시 기록이므로 바꾸지 않는다.
+CREATE OR REPLACE FUNCTION change_purchase_reason(
+  req_id uuid, new_code text, new_item text, new_memo text, changed_by text
+) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+  old purchase_requests%ROWTYPE;
+BEGIN
+  SELECT * INTO old FROM purchase_requests WHERE id = req_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION '구매 요청을 찾을 수 없습니다: %', req_id;
+  END IF;
+  IF (old.purchase_reason, old.linked_item, old.reason) IS NOT DISTINCT FROM (new_code, new_item, new_memo) THEN
+    RETURN false;
+  END IF;
+  UPDATE purchase_requests
+  SET purchase_reason = new_code, linked_item = new_item, reason = new_memo
+  WHERE id = req_id;
+  INSERT INTO activity_logs (actor, actor_type, action, target_type, target_id, details)
+  VALUES (changed_by, 'admin', 'change_purchase_reason', 'purchase_request', req_id, jsonb_build_object(
+    'before', jsonb_build_object('purchase_reason', old.purchase_reason, 'linked_item', old.linked_item, 'reason', old.reason),
+    'after',  jsonb_build_object('purchase_reason', new_code, 'linked_item', new_item, 'reason', new_memo)));
+  RETURN true;
+END;
+$$;

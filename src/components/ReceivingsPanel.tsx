@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { CheckCircle, Download, Truck } from 'lucide-react';
+import ReasonEditDialog, { ReasonCell } from '@/components/ReasonEditDialog';
 import { PurchaseRequest, ReceivingRecord, MonthlyClosing } from '@/types';
 
 interface ReceiveModalData {
@@ -14,16 +15,18 @@ interface Props {
   orderedRequests: PurchaseRequest[];   // 발주 완료 → 입고 대기 중
   receivings: ReceivingRecord[];        // 이미 입고 완료된 기록 (마감자료 탭과 연동)
   closings: MonthlyClosing[];
+  requests: PurchaseRequest[];          // 입고 기록의 구매 사유 표시용
   onRefresh: () => void;
   adminName?: string;
   isAdmin?: boolean;
 }
 
 export default function ReceivingsPanel({
-  orderedRequests, receivings, closings, onRefresh, adminName, isAdmin = true,
+  orderedRequests, receivings, closings, requests, onRefresh, adminName, isAdmin = true,
 }: Props) {
   const [receiveModal, setReceiveModal] = useState<ReceiveModalData | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [editingReason, setEditingReason] = useState<PurchaseRequest | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // 입고확인 버튼 클릭 → 모달 열기
@@ -133,6 +136,7 @@ export default function ReceivingsPanel({
                   <th className="px-4 py-2 text-center">수량</th>
                   <th className="px-4 py-2 text-right">단가</th>
                   <th className="px-4 py-2 text-right">예상 총액</th>
+                  <th className="px-4 py-2 text-left">구매 사유</th>
                   {isAdmin && <th className="px-4 py-2 text-center">처리</th>}
                 </tr>
               </thead>
@@ -152,6 +156,7 @@ export default function ReceivingsPanel({
                     <td className="px-4 py-3 text-right font-semibold text-blue-700">
                       ₩{((req.column_models?.unit_price ?? 0) * req.quantity).toLocaleString()}
                     </td>
+                    <td className="px-4 py-3"><ReasonCell request={req} onEdit={isAdmin ? setEditingReason : undefined} /></td>
                     {isAdmin && (
                       <td className="px-4 py-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
@@ -196,11 +201,13 @@ export default function ReceivingsPanel({
                     <th className="px-4 py-2 text-left">Cat. No</th>
                     <th className="px-4 py-2 text-center">수량</th>
                     <th className="px-4 py-2 text-right">총액</th>
+                    <th className="px-4 py-2 text-left">구매 사유</th>
                     <th className="px-4 py-2 text-center">마감</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {receivings.slice(0, 10).map(rec => {
+                    const req = requests.find(r => r.id === rec.purchase_request_id);
                     const isClosed = closedMonths.has(rec.receiving_date?.slice(0, 7) ?? '');
                     return (
                       <tr key={rec.id} className={`hover:bg-gray-50 ${isClosed ? 'opacity-50' : ''}`}>
@@ -209,6 +216,9 @@ export default function ReceivingsPanel({
                         <td className="px-4 py-2 font-mono text-xs text-gray-500">{rec.cat_no}</td>
                         <td className="px-4 py-2 text-center font-semibold">{rec.quantity}</td>
                         <td className="px-4 py-2 text-right text-sm">₩{rec.total_price?.toLocaleString()}</td>
+                        <td className="px-4 py-2">
+                          {req ? <ReasonCell request={req} onEdit={isAdmin ? setEditingReason : undefined} /> : <span className="text-xs text-gray-400">미분류</span>}
+                        </td>
                         <td className="px-4 py-2 text-center">
                           {isClosed
                             ? <span className="text-xs px-1.5 py-0.5 bg-green-100 text-green-700 rounded-full">마감됨</span>
@@ -227,6 +237,14 @@ export default function ReceivingsPanel({
             )}
           </div>
         </div>
+      )}
+
+      {editingReason && (
+        <ReasonEditDialog
+          request={editingReason}
+          onClose={() => setEditingReason(null)}
+          onSaved={() => { setEditingReason(null); onRefresh(); }}
+        />
       )}
 
       {/* ── 입고확인 모달 ── */}
