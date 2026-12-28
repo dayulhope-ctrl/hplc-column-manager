@@ -19,6 +19,14 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       return NextResponse.json({ error: '입고 기록을 찾을 수 없습니다' }, { status: 404 });
     }
 
+    // 마감된 달의 입고 기록은 취소할 수 없다
+    const month = String(rec.receiving_date).slice(0, 7);
+    const { data: closing, error: closingErr } = await sb.from('monthly_closings').select('id').eq('month', month).maybeSingle();
+    if (closingErr) throw closingErr;
+    if (closing) {
+      return NextResponse.json({ error: `${month}은 이미 마감되어 입고를 취소할 수 없습니다` }, { status: 409 });
+    }
+
     // 1. 재고 감소 원복 (입고 시 증가된 재고를 되돌림)
     const { error: rpcError } = await sb.rpc('increment_column_stock', {
       col_id: rec.column_model_id,

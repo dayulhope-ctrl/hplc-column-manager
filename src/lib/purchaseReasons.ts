@@ -44,6 +44,13 @@ export function validateReason(v: ReasonInput): string | null {
   return null;
 }
 
+// 발주 이후에는 사유·연결 품목·메모를 잠근다 (최종 차단은 DB 함수 change_purchase_reason)
+// open: 수정 가능 / classify: 사유가 비어 있는 과거 건, 최초 1회 분류만 가능 / locked: 수정 불가
+export function reasonEditState(r: { status: string; purchase_reason?: string | null }): 'open' | 'classify' | 'locked' {
+  if (!['ordered', 'received'].includes(r.status)) return 'open';
+  return r.purchase_reason ? 'locked' : 'classify';
+}
+
 // 재고가 안전재고 이하이면 '재고 보충'을 자동으로 고른다.
 // 안전재고 0(= 보충하지 않는 칼럼)과 아직 승인 전인 신규 칼럼은 자동 선택하지 않는다.
 export function suggestReason(

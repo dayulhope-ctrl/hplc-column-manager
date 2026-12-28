@@ -306,6 +306,8 @@ ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS linked_item text;
 
 -- 관리자의 사유 수정: 수정과 이력 기록(누가·언제·이전→새 값)을 한 번에 처리한다.
 -- reason_source 는 신청 당시 기록이므로 바꾸지 않는다.
+-- 발주 이후(ordered/received)에는 원자료를 잠근다. 단, 사유가 비어 있는 과거 건은 한 번만 분류할 수 있고
+-- 이때도 이미 적혀 있던 메모는 바꾸지 않는다.
 CREATE OR REPLACE FUNCTION change_purchase_reason(
   req_id uuid, new_code text, new_item text, new_memo text, changed_by text
 ) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -315,6 +317,12 @@ BEGIN
   SELECT * INTO old FROM purchase_requests WHERE id = req_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION '구매 요청을 찾을 수 없습니다: %', req_id;
+  END IF;
+  IF old.status IN ('ordered', 'received') THEN
+    IF old.purchase_reason IS NOT NULL THEN
+      RAISE EXCEPTION '발주 이후에는 구매 사유를 수정할 수 없습니다';
+    END IF;
+    new_memo := COALESCE(old.reason, new_memo);
   END IF;
   IF (old.purchase_reason, old.linked_item, old.reason) IS NOT DISTINCT FROM (new_code, new_item, new_memo) THEN
     RETURN false;

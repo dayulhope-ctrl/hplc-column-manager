@@ -13,11 +13,12 @@ interface Props {
   value: ReasonValue;
   onChange: (v: ReasonValue) => void;
   suggested?: string | null; // 재고 기준 자동 선택값
+  memoLocked?: boolean;      // 과거 건 분류: 이미 적힌 메모는 읽기 전용
   compact?: boolean;         // 표 안에서 쓰는 작은 모양 (필요한 칸만 표시)
 }
 
 // 구매 사유 입력 칸 — 구매요청 폼·장바구니·관리자 수정이 함께 쓴다
-export default function PurchaseReasonFields({ value, onChange, suggested, compact }: Props) {
+export default function PurchaseReasonFields({ value, onChange, suggested, memoLocked, compact }: Props) {
   const def = findReason(value.purchase_reason);
   const set = (patch: Partial<ReasonValue>) => onChange({ ...value, ...patch });
   const base = compact ? 'w-full px-1.5 py-1 border rounded text-xs' : 'w-full px-3 py-2 border rounded-lg text-sm';
@@ -67,9 +68,10 @@ export default function PurchaseReasonFields({ value, onChange, suggested, compa
           <input
             aria-label="사유 메모"
             value={value.reason}
+            readOnly={memoLocked}
             onChange={e => set({ reason: e.target.value })}
             placeholder={compact ? '사유 메모' : '보충 설명이 있으면 적어주세요'}
-            className={cls(needMemo && !value.reason.trim())}
+            className={`${cls(needMemo && !value.reason.trim())} ${memoLocked ? 'text-gray-500 cursor-not-allowed' : ''}`}
           />
         </label>
       )}

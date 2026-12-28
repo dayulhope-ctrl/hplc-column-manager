@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
 import { createServerClient } from '@/lib/supabase';
-import { validateReason } from '@/lib/purchaseReasons';
+import { validateReason, reasonEditState } from '@/lib/purchaseReasons';
+
+// 각 처리를 할 수 있는 현재 상태. 입고된 건을 되돌려 원자료를 고치는 우회를 막는다.
+const REQUIRED_STATUS: Record<string, string> = {
+  approve: 'pending', reject: 'pending', order: 'approved', receive: 'ordered', cancel_order: 'ordered',
+};
 
 // 구매 사유 변경 이력 - 관리자만
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
@@ -49,13 +54,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: '요청을 찾을 수 없습니다' }, { status: 404 });
     }
 
-    // 구매 사유 수정 (상태와 상관없이 관리자만, 변경 이력은 DB 함수가 함께 남긴다)
+    // 구매 사유 수정 (관리자만, 발주 전까지. 변경 이력은 DB 함수가 함께 남긴다)
     if (action === 'update_reason') {
+      const editState = reasonEditState(request);
+      if (editState === 'locked') {
+        return NextResponse.json({ error: '발주 이후에는 구매 사유를 수정할 수 없습니다' }, { status: 409 });
+      }
       const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '') || null;
       const next = {
         purchase_reason: text(body.purchase_reason),
         linked_item: text(body.linked_item),
-        reason: text(body.reason),
+        // 과거 건을 분류할 때 이미 적혀 있던 메모는 그대로 둔다
+        reason: (editState === 'classify' && request.reason) || text(body.reason),
       };
       const reasonError = validateReason(next);
       if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
@@ -68,6 +78,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       });
       if (changeError) throw changeError;
       return NextResponse.json({ ok: true });
+    }
+
+    if (request.status !== REQUIRED_STATUS[action]) {
+      return NextResponse.json({ error: '이미 처리된 요청입니다. 새로고침 후 확인해주세요' }, { status: 409 });
     }
 
     // 사유 없이는 발주할 수 없다 (기능 추가 전에 들어온 요청 포함)
@@ -207,6 +221,12 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   try {
     const admin = await requireAdmin();
     const sb = createServerClient();
+
+    // 발주·입고된 요청은 원자료이므로 삭제할 수 없다 (화면과 같은 규칙)
+    const { data: target } = await sb.from('purchase_requests').select('status').eq('id', params.id).maybeSingle();
+    if (target && ['ordered', 'received'].includes(target.status)) {
+      return NextResponse.json({ error: '발주·입고된 요청은 삭제할 수 없습니다' }, { status: 409 });
+    }
 
     const { error } = await sb
       .from('purchase_requests')
